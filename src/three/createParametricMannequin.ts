@@ -25,6 +25,8 @@ interface LoftSlice {
   rx: number;
   rz: number;
   zOffset?: number;
+  frontFactor?: number;
+  backFactor?: number;
 }
 
 function buildLoftedGeometry(slices: LoftSlice[], radialSegments = 48): THREE.BufferGeometry {
@@ -38,6 +40,8 @@ function buildLoftedGeometry(slices: LoftSlice[], radialSegments = 48): THREE.Bu
     const slice = slices[i];
     const v = i / (ringCount - 1);
     const zOff = slice.zOffset ?? 0;
+    const fFactor = slice.frontFactor ?? 1.04;
+    const bFactor = slice.backFactor ?? 0.92;
 
     for (let j = 0; j <= radialSegments; j++) {
       const u = j / radialSegments;
@@ -45,10 +49,10 @@ function buildLoftedGeometry(slices: LoftSlice[], radialSegments = 48): THREE.Bu
       const cos = Math.cos(theta);
       const sin = Math.sin(theta);
 
-      // Slight anatomical flattening on back vs front for realistic torso contour
-      const backFactor = sin < 0 ? 0.92 : 1.04;
+      // Anatomical front/back asymmetry (bust projects forward, spine stays flat; glutes project back)
+      const zScale = sin < 0 ? bFactor : fFactor;
       const x = slice.rx * cos;
-      const z = slice.rz * sin * backFactor + zOff;
+      const z = slice.rz * sin * zScale + zOff;
 
       const idx = i * stride + j;
       positions[idx * 3] = x;
@@ -150,6 +154,8 @@ function createMeasurementRing(
   rz: number,
   y: number,
   zOffset: number,
+  frontFactor: number,
+  backFactor: number,
   color: number
 ): THREE.LineLoop {
   const points: THREE.Vector3[] = [];
@@ -157,12 +163,12 @@ function createMeasurementRing(
   for (let i = 0; i < segments; i++) {
     const theta = (i / segments) * Math.PI * 2;
     const sin = Math.sin(theta);
-    const backFactor = sin < 0 ? 0.92 : 1.04;
+    const zScale = sin < 0 ? backFactor : frontFactor;
     points.push(
       new THREE.Vector3(
         rx * 1.015 * Math.cos(theta),
         y,
-        rz * 1.015 * sin * backFactor + zOffset
+        rz * 1.015 * sin * zScale + zOffset
       )
     );
   }
@@ -224,29 +230,38 @@ export function createParametricMannequin({
   const yNeckBase = 1.47 * hScale;
   const yNeckTop = 1.54 * hScale;
 
-  const chestZOffset = isMale ? 0.006 : 0.018;
+  const chestZOffset = isMale ? 0.01 : 0.028;
+  const chestFrontFactor = isMale ? 1.06 : 1.26;
+  const chestBackFactor = isMale ? 0.9 : 0.72;
+  const waistFrontFactor = isMale ? 1.02 : 0.98;
+  const waistBackFactor = isMale ? 0.9 : 0.88;
+  const hipsFrontFactor = isMale ? 0.94 : 0.84;
+  const hipsBackFactor = isMale ? 1.02 : 1.16;
+
   const neckRadiusRx = isMale ? 0.068 : 0.058;
   const neckRadiusRz = isMale ? 0.064 : 0.054;
 
-  // Torso loft from pelvis taper to top of neck
+  // Torso loft from pelvis taper to top of neck (anatomical spine alignment + forward bust + glute curve)
   const torsoSlices: LoftSlice[] = [
-    { y: yPelvisEnd, rx: hips.rx * 0.36, rz: hips.rz * 0.42, zOffset: -0.002 },
-    { y: yPelvisBottom, rx: hips.rx * 0.78, rz: hips.rz * 0.74, zOffset: -0.002 },
-    { y: (yPelvisBottom + yHips) * 0.5, rx: hips.rx * 0.96, rz: hips.rz * 0.94, zOffset: -0.005 },
-    { y: yHips, rx: hips.rx, rz: hips.rz, zOffset: -0.006 },
-    { y: (yHips + yWaist) * 0.5, rx: (hips.rx + waist.rx) * 0.49, rz: (hips.rz + waist.rz) * 0.49, zOffset: 0 },
-    { y: yWaist, rx: waist.rx, rz: waist.rz, zOffset: 0.004 },
-    { y: yRibs, rx: (waist.rx + chest.rx) * 0.49, rz: (waist.rz + chest.rz) * 0.5, zOffset: chestZOffset * 0.65 },
-    { y: yChest, rx: chest.rx, rz: chest.rz, zOffset: chestZOffset },
+    { y: yPelvisEnd, rx: hips.rx * 0.36, rz: hips.rz * 0.42, zOffset: -0.002, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: yPelvisBottom, rx: hips.rx * 0.78, rz: hips.rz * 0.74, zOffset: -0.004, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: (yPelvisBottom + yHips) * 0.5, rx: hips.rx * 0.96, rz: hips.rz * 0.94, zOffset: -0.008, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: yHips, rx: hips.rx, rz: hips.rz, zOffset: -0.01, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: (yHips + yWaist) * 0.5, rx: (hips.rx + waist.rx) * 0.49, rz: (hips.rz + waist.rz) * 0.49, zOffset: -0.002, frontFactor: (hipsFrontFactor + waistFrontFactor) * 0.5, backFactor: (hipsBackFactor + waistBackFactor) * 0.5 },
+    { y: yWaist, rx: waist.rx, rz: waist.rz, zOffset: 0.006, frontFactor: waistFrontFactor, backFactor: waistBackFactor },
+    { y: yRibs, rx: (waist.rx + chest.rx) * 0.49, rz: (waist.rz + chest.rz) * 0.5, zOffset: chestZOffset * 0.65, frontFactor: (waistFrontFactor + chestFrontFactor) * 0.5, backFactor: (waistBackFactor + chestBackFactor) * 0.5 },
+    { y: yChest, rx: chest.rx, rz: chest.rz, zOffset: chestZOffset, frontFactor: chestFrontFactor, backFactor: chestBackFactor },
     {
       y: yArmpit,
       rx: Math.max(chest.rx * 0.98, shoulderHalf * (isMale ? 0.88 : 0.82)),
-      rz: chest.rz * (isMale ? 0.9 : 0.84),
-      zOffset: 0.004,
+      rz: chest.rz * (isMale ? 0.9 : 0.82),
+      zOffset: 0.008,
+      frontFactor: 1.02,
+      backFactor: 0.78,
     },
-    { y: yShoulder, rx: shoulderHalf * (isMale ? 0.96 : 0.9), rz: chest.rz * 0.66, zOffset: -0.004 },
-    { y: yNeckBase, rx: neckRadiusRx, rz: neckRadiusRz, zOffset: -0.004 },
-    { y: yNeckTop, rx: neckRadiusRx * 0.86, rz: neckRadiusRz * 0.86, zOffset: -0.002 },
+    { y: yShoulder, rx: shoulderHalf * (isMale ? 0.96 : 0.9), rz: chest.rz * 0.64, zOffset: -0.004, frontFactor: 0.96, backFactor: 0.84 },
+    { y: yNeckBase, rx: neckRadiusRx, rz: neckRadiusRz, zOffset: -0.004, frontFactor: 0.98, backFactor: 0.96 },
+    { y: yNeckTop, rx: neckRadiusRx * 0.86, rz: neckRadiusRz * 0.86, zOffset: -0.002, frontFactor: 0.98, backFactor: 0.96 },
   ];
 
   const torsoGeo = buildLoftedGeometry(torsoSlices, 52);
@@ -357,9 +372,9 @@ export function createParametricMannequin({
 
   // Measurement guide rings
   if (showMeasurementRings) {
-    group.add(createMeasurementRing(chest.rx, chest.rz, yChest, chestZOffset, 0x38bdf8));
-    group.add(createMeasurementRing(waist.rx, waist.rz, yWaist, 0.004, 0xf59e0b));
-    group.add(createMeasurementRing(hips.rx, hips.rz, yHips, -0.006, 0xa855f7));
+    group.add(createMeasurementRing(chest.rx, chest.rz, yChest, chestZOffset, chestFrontFactor, chestBackFactor, 0x38bdf8));
+    group.add(createMeasurementRing(waist.rx, waist.rz, yWaist, 0.006, waistFrontFactor, waistBackFactor, 0xf59e0b));
+    group.add(createMeasurementRing(hips.rx, hips.rz, yHips, -0.01, hipsFrontFactor, hipsBackFactor, 0xa855f7));
   }
 
   return group;

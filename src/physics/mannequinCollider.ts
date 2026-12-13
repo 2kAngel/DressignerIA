@@ -22,6 +22,8 @@ interface TorsoSlice {
   rx: number;
   rz: number;
   zOffset: number;
+  frontFactor: number;
+  backFactor: number;
 }
 
 interface Capsule {
@@ -111,28 +113,37 @@ export function createMannequinCollider(
   const yNeckBase = 1.47 * hScale;
   const yNeckTop = 1.54 * hScale;
 
-  const chestZOffset = isMale ? 0.006 : 0.018;
+  const chestZOffset = isMale ? 0.01 : 0.028;
+  const chestFrontFactor = isMale ? 1.06 : 1.26;
+  const chestBackFactor = isMale ? 0.9 : 0.72;
+  const waistFrontFactor = isMale ? 1.02 : 0.98;
+  const waistBackFactor = isMale ? 0.9 : 0.88;
+  const hipsFrontFactor = isMale ? 0.94 : 0.84;
+  const hipsBackFactor = isMale ? 1.02 : 1.16;
+
   const neckRadiusRx = isMale ? 0.068 : 0.058;
   const neckRadiusRz = isMale ? 0.064 : 0.054;
 
   const slices: TorsoSlice[] = [
-    { y: yPelvisEnd, rx: hips.rx * 0.36, rz: hips.rz * 0.42, zOffset: -0.002 },
-    { y: yPelvisBottom, rx: hips.rx * 0.78, rz: hips.rz * 0.74, zOffset: -0.002 },
-    { y: (yPelvisBottom + yHips) * 0.5, rx: hips.rx * 0.96, rz: hips.rz * 0.94, zOffset: -0.005 },
-    { y: yHips, rx: hips.rx, rz: hips.rz, zOffset: -0.006 },
-    { y: (yHips + yWaist) * 0.5, rx: (hips.rx + waist.rx) * 0.49, rz: (hips.rz + waist.rz) * 0.49, zOffset: 0 },
-    { y: yWaist, rx: waist.rx, rz: waist.rz, zOffset: 0.004 },
-    { y: yRibs, rx: (waist.rx + chest.rx) * 0.49, rz: (waist.rz + chest.rz) * 0.5, zOffset: chestZOffset * 0.65 },
-    { y: yChest, rx: chest.rx, rz: chest.rz, zOffset: chestZOffset },
+    { y: yPelvisEnd, rx: hips.rx * 0.36, rz: hips.rz * 0.42, zOffset: -0.002, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: yPelvisBottom, rx: hips.rx * 0.78, rz: hips.rz * 0.74, zOffset: -0.004, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: (yPelvisBottom + yHips) * 0.5, rx: hips.rx * 0.96, rz: hips.rz * 0.94, zOffset: -0.008, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: yHips, rx: hips.rx, rz: hips.rz, zOffset: -0.01, frontFactor: hipsFrontFactor, backFactor: hipsBackFactor },
+    { y: (yHips + yWaist) * 0.5, rx: (hips.rx + waist.rx) * 0.49, rz: (hips.rz + waist.rz) * 0.49, zOffset: -0.002, frontFactor: (hipsFrontFactor + waistFrontFactor) * 0.5, backFactor: (hipsBackFactor + waistBackFactor) * 0.5 },
+    { y: yWaist, rx: waist.rx, rz: waist.rz, zOffset: 0.006, frontFactor: waistFrontFactor, backFactor: waistBackFactor },
+    { y: yRibs, rx: (waist.rx + chest.rx) * 0.49, rz: (waist.rz + chest.rz) * 0.5, zOffset: chestZOffset * 0.65, frontFactor: (waistFrontFactor + chestFrontFactor) * 0.5, backFactor: (waistBackFactor + chestBackFactor) * 0.5 },
+    { y: yChest, rx: chest.rx, rz: chest.rz, zOffset: chestZOffset, frontFactor: chestFrontFactor, backFactor: chestBackFactor },
     {
       y: yArmpit,
       rx: Math.max(chest.rx * 0.98, shoulderHalf * (isMale ? 0.88 : 0.82)),
-      rz: chest.rz * (isMale ? 0.9 : 0.84),
-      zOffset: 0.004,
+      rz: chest.rz * (isMale ? 0.9 : 0.82),
+      zOffset: 0.008,
+      frontFactor: 1.02,
+      backFactor: 0.78,
     },
-    { y: yShoulder, rx: shoulderHalf * (isMale ? 0.96 : 0.9), rz: chest.rz * 0.66, zOffset: -0.004 },
-    { y: yNeckBase, rx: neckRadiusRx, rz: neckRadiusRz, zOffset: -0.004 },
-    { y: yNeckTop, rx: neckRadiusRx * 0.86, rz: neckRadiusRz * 0.86, zOffset: -0.002 },
+    { y: yShoulder, rx: shoulderHalf * (isMale ? 0.96 : 0.9), rz: chest.rz * 0.64, zOffset: -0.004, frontFactor: 0.96, backFactor: 0.84 },
+    { y: yNeckBase, rx: neckRadiusRx, rz: neckRadiusRz, zOffset: -0.004, frontFactor: 0.98, backFactor: 0.96 },
+    { y: yNeckTop, rx: neckRadiusRx * 0.86, rz: neckRadiusRz * 0.86, zOffset: -0.002, frontFactor: 0.98, backFactor: 0.96 },
   ];
 
   // Head sphere collider (prevents necklines/halter collars from slipping over the head)
@@ -209,8 +220,10 @@ export function createMannequinCollider(
 
         const px = pos[idx3];
         const pzRel = pos[idx3 + 2] - zOff;
-        const backFactor = pzRel < 0 ? 0.92 : 1.04;
-        const rz = rzBase * backFactor + clothMargin;
+        const fFactor = s0.frontFactor + (s1.frontFactor - s0.frontFactor) * t;
+        const bFactor = s0.backFactor + (s1.backFactor - s0.backFactor) * t;
+        const zFactor = pzRel < 0 ? bFactor : fFactor;
+        const rz = rzBase * zFactor + clothMargin;
 
         const normSq = (px * px) / (rx * rx) + (pzRel * pzRel) / (rz * rz);
         if (normSq < 1.0) {
@@ -218,7 +231,7 @@ export function createMannequinCollider(
           const norm = Math.sqrt(normSq);
           const dySlice = Math.max(1e-5, s1.y - s0.y);
           const slopeX = (s1.rx - s0.rx) / dySlice;
-          const slopeZ = ((s1.rz - s0.rz) * backFactor) / dySlice;
+          const slopeZ = ((s1.rz - s0.rz) * zFactor) / dySlice;
           if (norm > 1e-5) {
             const scale = 1.0 / norm;
             const outX = px * scale;
